@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Realtime Chat</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 720px; margin: 20px auto; }
+    .row { display: flex; gap: 8px; margin: 8px 0; }
+    #log { border: 1px solid #ccc; padding: 10px; height: 300px; overflow-y: auto; }
+    input, button { padding: 6px; }
+  </style>
+</head>
+<body>
+  <h2>Realtime Chat</h2>
+  <div class="row">
+    <input id="username" placeholder="username">
+    <input id="password" placeholder="password" type="password">
+    <button id="register">Register</button>
+    <button id="login">Login</button>
+    <button id="logout">Logout</button>
+  </div>
+  <div id="me"></div>
+  <hr>
+  <div class="row">
+    <input id="roomName" placeholder="room name">
+    <button id="createRoom">Create Room</button>
+  </div>
+  <div id="rooms"></div>
+  <hr>
+  <h3 id="roomTitle"></h3>
+  <div id="log"></div>
+  <div class="row">
+    <input id="msg" placeholder="Type message..." style="flex:1">
+    <button id="send">Send</button>
+  </div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    async function api(path, method="GET", body) {
+      const res = await fetch(path, {
+        method, headers: { "Content-Type": "application/json" },
+        credentials: "include", body: body ? JSON.stringify(body) : undefined
+      });
+      if (!res.ok) throw new Error((await res.json()).message);
+      return res.json();
+    }
+    async function refreshMe() {
+      try { let me = await api("/api/users/me"); $("me").textContent = "Logged in as " + me.username; }
+      catch { $("me").textContent = "Not logged in"; }
+    }
+    async function loadRooms() {
+      try {
+        let rooms = await api("/api/rooms"); $("rooms").innerHTML = rooms.map(r=>`<button onclick="joinRoom('${r._id}','${r.name}')">${r.name}</button>`).join(" ");
+      } catch { $("rooms").textContent = "Login to see rooms"; }
+    }
+    $("register").onclick = async ()=>{await api("/api/auth/register","POST",{username:$("username").value,password:$("password").value}); await refreshMe(); await loadRooms();};
+    $("login").onclick = async ()=>{await api("/api/auth/login","POST",{username:$("username").value,password:$("password").value}); await refreshMe(); await loadRooms();};
+    $("logout").onclick = async ()=>{await api("/api/auth/logout","POST"); await refreshMe(); await loadRooms();};
+    $("createRoom").onclick = async ()=>{await api("/api/rooms","POST",{name:$("roomName").value}); await loadRooms();};
+    let socket = io({ withCredentials:true }); let currentRoom=null;
+    socket.on("room:history", msgs=>{$("log").innerHTML=msgs.map(m=>`<div><b>${m.user?.username||m.usernameSnapshot}:</b> ${m.content}</div>`).join("");});
+    socket.on("chat:new", m=>{$("log").innerHTML+=`<div><b>${m.user?.username||m.usernameSnapshot}:</b> ${m.content}</div>`;});
+    function joinRoom(id,name){ currentRoom=id; $("roomTitle").textContent="Room: "+name; socket.emit("room:join",{roomId:id}); }
+    $("send").onclick=()=>{if(currentRoom){socket.emit("chat:send",{roomId:currentRoom,text:$("msg").value}); $("msg").value="";}};
+    (async()=>{await refreshMe(); await loadRooms();})();
+  </script>
+</body>
+</html>
